@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>羊了个羊 - 3D重制版</title>
+    <style>
+        :root {
+            --card-size: 56px;
+            --card-bg: #fff;
+            --bg-color: #C3E88D; /* 草地绿 */
+            --dock-height: 80px;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            background-image: 
+                radial-gradient(#AED581 15%, transparent 16%),
+                radial-gradient(#AED581 15%, transparent 16%);
+            background-size: 60px 60px;
+            background-position: 0 0, 30px 30px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        h1 {
+            color: #33691E;
+            margin-top: 20px;
+            text-shadow: 0 2px 0 rgba(255,255,255,0.4);
+            font-size: 24px;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            flex: 1;
+            margin-top: 20px;
+        }
+
+        /* 卡牌样式 */
+        .card {
+            position: absolute;
+            width: var(--card-size);
+            height: var(--card-size);
+            background: var(--card-bg);
+            border-radius: 8px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 32px;
+            cursor: pointer;
+            box-shadow: 
+                0 4px 0 #bbb, /* 厚度模拟 */
+                0 6px 6px rgba(0,0,0,0.2); /* 投影 */
+            transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
+            border: 2px solid #f0f0f0;
+            z-index: 10;
+        }
+
+        /* 鼠标悬停 */
+        .card:active {
+            transform: translateY(4px);
+            box-shadow: 0 0 0 #bbb, 0 0 2px rgba(0,0,0,0.2);
+        }
+
+        /* 被遮挡的状态 */
+        .card.blocked {
+            filter: brightness(0.65); /* 变暗 */
+            cursor: not-allowed;
+            pointer-events: none; /*不可点击*/
+            box-shadow: 
+                0 2px 0 #888, 
+                0 2px 4px rgba(0,0,0,0.4);
+        }
+
+        /* 槽位区域 */
+        #dock-container {
+            width: 90%;
+            max-width: 400px;
+            height: var(--dock-height);
+            background: rgba(51, 105, 30, 0.2);
+            border: 4px solid #558B2F;
+            border-radius: 12px;
+            margin-bottom: 30px;
+            display: flex;
+            align-items: center;
+            padding: 0 10px;
+            box-sizing: border-box;
+            position: relative;
+            backdrop-filter: blur(5px);
+        }
+
+        /* 结束弹窗 */
+        #modal {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.7);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 999;
+            flex-direction: column;
+        }
+
+        #modal-content {
+            background: white;
+            padding: 30px;
+            border-radius: 20px;
+            text-align: center;
+            animation: popIn 0.3s;
+        }
+
+        button {
+            background: #7CB342;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 25px;
+            font-size: 18px;
+            cursor: pointer;
+            margin-top: 15px;
+            box-shadow: 0 4px 0 #558B2F;
+        }
+        button:active {
+            transform: translateY(4px);
+            box-shadow: none;
+        }
+
+        @keyframes popIn {
+            from { transform: scale(0.8); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        /* 消除动画 */
+        @keyframes vanish {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(1.5); opacity: 0; }
+        }
+        .vanishing {
+            animation: vanish 0.3s forwards;
+        }
+
+    </style>
+</head>
+<body>
+
+    <h1>🐑 羊了个羊</h1>
+
+    <div id="game-container">
+        <!-- 卡牌会动态生成在这里 -->
+    </div>
+
+    <div id="dock-container">
+        <!-- 选中的卡牌 -->
+    </div>
+
+    <div id="modal">
+        <div id="modal-content">
+            <h2 id="modal-title">游戏结束</h2>
+            <p id="modal-msg">槽位已满！</p>
+            <button onclick="initGame()">再玩一次</button>
+        </div>
+    </div>
+
+<script>
+    // 游戏配置
+    const config = {
+        cardTypes: ['🥬', '🥕', '🌽', '🪵', '🔥', '🐑', '🧤', '🔔', '🧶'],
+        totalCards: 63, // 必须是3的倍数
+        layerCount: 6,  // 堆叠层数
+        dockCapacity: 7// 槽位容量
+    };
+
+    let cards = [];     // 场上的卡牌数据
+    let dock = [];      // 槽里的卡牌
+    let isAnimating = false;
+
+    const gameContainer = document.getElementById('game-container');
+    const dockContainer = document.getElementById('dock-container');
+    const modal = document.getElementById('modal');
+
+    // 初始化游戏
+    function initGame() {
+        modal.style.display = 'none';
+        dock = [];
+        cards = [];
+        gameContainer.innerHTML = '';
+        renderDock();
+        
+        // 生成牌堆数据
+        let pool = [];
+        // 保证每种牌都是3的倍数
+        for (let i = 0; i < config.totalCards / 3; i++) {
+            // 随机选一种类型，放入3张
+            let type = config.cardTypes[Math.floor(Math.random() * config.cardTypes.length)];
+            pool.push(type, type, type);
+        }
+        // 打乱
+        pool.sort(() => Math.random() - 0.5);
+
+        // 生成空间布局 (简单的金字塔+随机散落)
+        const centerX = gameContainer.offsetWidth / 2 - 28; // 28是半个卡牌宽
+        const centerY = 100;
+
+        pool.forEach((type, index) => {
+            // 层级逻辑：越后生成的层级越高（简单的模拟）
+            // 为了美观，我们采用一种"分层圆圈"或者"金字塔"的布局算法
+
+            let layer = Math.floor(index / 10); // 每20张一层（近似）
+            if(layer > config.layerCount) layer = config.layerCount;
+            
+            // 随机偏移，产生凌乱感
+            let scatterX = (Math.random() - 0.5) * (300 - layer * 30);
+            let scatterY = (Math.random() - 0.5) * (300 - layer * 30);
+            
+            // 创建卡牌对象
+            let card = {
+                id: index,
+                type: type,
+                x: centerX + scatterX,
+                y: centerY + scatterY,
+                z: index, // DOM顺序即Z轴
+                el: null
+            };
+            cards.push(card);
+        });
+
+        // 渲染所有卡牌
+        cards.forEach(card => {
+            const el = document.createElement('div');
+            el.className = 'card';
+            el.innerText = card.type;
+            el.style.left = card.x + 'px';
+            el.style.top = card.y + 'px';
+            // el.style.zIndex = card.z; // DOM自然流已处理遮挡，但为了点击判断需要逻辑
+            
+            el.onclick = () => onCardClick(card);
+            
+            card.el = el;
+            gameContainer.appendChild(el);
+        });
+
+        updateCardStates();
+    }
+
+    // 检查遮挡状态
+    function updateCardStates() {
+        cards.forEach(card => {
+            let isBlocked = false;
+            // 简单的碰撞检测：如果有一张牌的Z比我大，且矩形重叠，则我被遮挡
+            // 注意：这里我们用简单的数组索引代表Z值，索引大的在上面
+            for (let other of cards) {
+                if (other === card) continue;
+                // 只有当 other 在 card "上面" (索引更大) 时才可能遮挡
+                // 实际上DOM添加顺序决定了层级。
+                // 为了简化逻辑：我们只检查 DOM 结构中后面的元素是否覆盖了前面的元素
+                if (cards.indexOf(other) > cards.indexOf(card)) {
+                    // 检查重叠 (卡牌大小56px)
+                    const dx = Math.abs(other.x - card.x);
+                    const dy = Math.abs(other.y - card.y);
+                    if (dx < 50 && dy < 50) { // 50是个阈值，小于卡牌尺寸意味着重叠
+                        isBlocked = true;
+                        break;
+                    }
+                }
+            }
+            
+            if (isBlocked) {
+                card.el.classList.add('blocked');
+            } else {
+                card.el.classList.remove('blocked');
+            }
+        });
+    }
+
+    function onCardClick(card) {
+        if (isAnimating) return;
+        if (card.el.classList.contains('blocked')) return;
+
+        // 1. 从场上移除数据
+        const index = cards.indexOf(card);
+        cards.splice(index, 1);
+        
+        // 2. 加入槽位逻辑
+        dock.push(card);
+        
+        // 3. 视觉移动 (简单的做法是直接重绘Dock，为了效果我们做个伪动画)
+        // 计算目标位置
+        const dockRect = dockContainer.getBoundingClientRect();
+        // 槽位里每个格子的宽度大约是 dockContainer宽度 / 7
+        const slotWidth = dockContainer.offsetWidth / 7;
+        const targetX = dockRect.left + (dock.length - 1) * slotWidth + 5; 
+        const targetY = dockRect.top + 10;
+
+        // 应用过渡动画
+        card.el.style.transition = "top 0.3s, left 0.3s, transform 0.3s";
+        card.el.style.zIndex = 1000; // 保证飞的时候在最上层
+        card.el.style.left = targetX + 'px';
+        card.el.style.top = (targetY - 60) + 'px'; // 稍微往上一点，减去header偏移
+        card.el.style.transform = "scale(0.8)"; // 放入槽位变小一点
+
+        // 动画结束后，真正移入Dock DOM
+        setTimeout(() => {
+            card.el.style.position = 'static'; // 变为流式布局
+            card.el.style.transform = "scale(1)";
+            card.el.style.margin = "0 2px";
+            card.el.style.zIndex = "auto";
+            card.el.style.transition = "none";
+            // 移除阴影厚度，适应槽位
+            card.el.style.boxShadow = "0 2px 0 #bbb";
+            
+            dockContainer.appendChild(card.el);
+            
+            checkMatch();
+            updateCardStates(); // 更新场上遮挡关系
+            
+            // 检查输赢
+            if (cards.length === 0 && dock.length === 0) {
+                showModal("恭喜过关！", "你是真正的羊群领袖！");
+            } else if (dock.length >= config.dockCapacity) {
+                showModal("游戏结束", "槽位已满，再接再厉！");
+            }
+
+        }, 300);
+    }
+
+    function renderDock() {
+        dockContainer.innerHTML = '';
+        dock.forEach(card => {
+            dockContainer.appendChild(card.el);
+        });
+    }
+
+    function checkMatch() {
+        // 统计每种牌的数量
+        let counts = {};
+        dock.forEach(c => {
+            counts[c.type] = (counts[c.type] || 0) + 1;
+        });
+
+        // 找出满3张的类型
+        for (let type in counts) {
+            if (counts[type] >= 3) {
+                // 消除动画
+                isAnimating = true;
+                
+                // 找到对应的DOM元素添加动画
+                const targets = dock.filter(c => c.type === type).slice(0, 3);
+                targets.forEach(t => t.el.classList.add('vanishing'));
+
+                // 延迟移除数据
+                setTimeout(() => {
+                    // 从dock数组移除这3个
+                    // 为了防止多次删除错误，我们重新构建dock
+                    let removedCount = 0;
+                    dock = dock.filter(c => {
+                        if (c.type === type && removedCount < 3) {
+                            c.el.remove(); // 移除DOM
+                            removedCount++;
+                            return false;
+                        }
+                        return true;
+                    });
+                    
+                    isAnimating = false;
+                }, 300);
+                
+                // 只处理一种消除，跳出循环
+                break;
+            }
+        }
+    }
+
+    function showModal(title, msg) {
+        document.getElementById('modal-title').innerText = title;
+        document.getElementById('modal-msg').innerText = msg;
+        modal.style.display = 'flex';
+    }
+
+    // 窗口大小改变时重置布局有点麻烦，简单处理：建议刷新
+    window.addEventListener('resize', () => {
+        // 简单处理：仅修正dock宽度
+    });
+
+    // 启动
+    initGame();
+
+</script>
+</body>
+</html>
